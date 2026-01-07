@@ -74,25 +74,6 @@ function iferr:resolve(item, callback)
 	callback(resolved_item)
 end
 
----Get previous word under cursor
----@param context table
----@return string|nil trigger
-local function get_prev_word(context)
-	local window = context.window or 0
-
-	local row, col = unpack(vim.api.nvim_win_get_cursor(window))
-	if col == 0 then
-		return nil
-	end
-
-	-- Move cursor back one char so it's on the word
-	vim.api.nvim_win_set_cursor(window, { row, col - 1 })
-	local word = vim.fn.expand("<cWORD>")
-	vim.api.nvim_win_set_cursor(window, { row, col })
-
-	return word
-end
-
 ---Expand snippet after completion acceptance
 ---Used in keymap: opts.keymap["<cr>"] = { "accept", iferr.expand, "fallback" }
 ---@param context? table
@@ -102,26 +83,34 @@ function iferr.expand(context)
 	context.window = context.window or 0
 	context.bufnr = context.bufnr or vim.api.nvim_get_current_buf()
 
-	local trigger = get_prev_word(context)
-	if not trigger or trigger ~= "ie" then
+	-- Get cursor position (1-indexed row, 0-indexed col)
+	local row, col = unpack(vim.api.nvim_win_get_cursor(context.window))
+
+	-- Get current line text
+	local line = vim.api.nvim_buf_get_lines(context.bufnr, row - 1, row, false)[1] or ""
+
+	-- Check if "ie" appears right before cursor
+	local trigger = "ie"
+	local start_col = col - #trigger
+	if start_col < 0 or line:sub(start_col + 1, col) ~= trigger then
 		return false
 	end
 
-	-- Store cursor position (1-indexed row, 0-indexed col from nvim_win_get_cursor)
-	local row, col = unpack(vim.api.nvim_win_get_cursor(context.window))
-
-	-- Generate snippet body
+	-- Generate snippet body using position before "ie" for treesitter context
 	local core = require("iferr")
 	local body = core.generate({
 		bufnr = context.bufnr,
-		cursor = { line = row - 1, col = col }, -- Convert to 0-indexed for treesitter
+		cursor = { line = row - 1, col = start_col }, -- Position before "ie"
 	})
 
-	-- Remove trigger and expand snippet
-	local start_col = math.max(col - #trigger, 0)
+	-- Schedule removal of trigger and snippet expansion after keymap processing completes
 	vim.schedule(function()
-		vim.api.nvim_buf_set_text(context.bufnr, row - 1, start_col, row - 1, col, {})
-		vim.snippet.expand(body)
+		-- Re-check that the trigger is still there (in case user typed more)
+		local current_line = vim.api.nvim_buf_get_lines(context.bufnr, row - 1, row, false)[1] or ""
+		if current_line:sub(start_col + 1, col) == trigger then
+			vim.api.nvim_buf_set_text(context.bufnr, row - 1, start_col, row - 1, col, {})
+			vim.snippet.expand(body)
+		end
 	end)
 
 	return true

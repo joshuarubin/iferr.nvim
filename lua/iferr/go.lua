@@ -127,7 +127,7 @@ M.return_values = function(context)
 
 	-- text can be a single value like "float64" or "error"
 	-- or a list
-	local text = vim.treesitter.get_node_text(result, 0)
+	local text = vim.treesitter.get_node_text(result, bufnr)
 
 	local results = M.split_args(text)
 
